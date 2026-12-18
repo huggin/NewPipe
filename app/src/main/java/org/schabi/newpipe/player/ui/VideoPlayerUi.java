@@ -84,6 +84,7 @@ import org.schabi.newpipe.player.seekbarpreview.SeekbarPreviewThumbnailHolder;
 import org.schabi.newpipe.util.DeviceUtils;
 import org.schabi.newpipe.util.Localization;
 import org.schabi.newpipe.util.NavigationHelper;
+import org.schabi.newpipe.util.StreamTypeUtil;
 import org.schabi.newpipe.util.external_communication.KoreUtils;
 import org.schabi.newpipe.util.external_communication.ShareUtils;
 import org.schabi.newpipe.views.player.PlayerFastSeekOverlay;
@@ -1141,8 +1142,13 @@ public abstract class VideoPlayerUi extends PlayerUi implements SeekBar.OnSeekBa
                     break;
             }
 
-            buildPlaybackSpeedMenu();
-            binding.playbackSpeed.setVisibility(View.VISIBLE);
+            // The playback speed config is ignored for livestreams, so do not offer to
+            // change it for them either. It is restored for non-livestreams (including
+            // ended livestreams).
+            if (!StreamTypeUtil.isLiveStream(info.getStreamType())) {
+                buildPlaybackSpeedMenu();
+                binding.playbackSpeed.setVisibility(View.VISIBLE);
+            }
         });
     }
     //endregion

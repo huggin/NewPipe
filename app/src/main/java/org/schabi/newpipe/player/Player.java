@@ -609,8 +609,17 @@ public final class Player implements PlaybackListener, Listener {
         initPlayer(playOnReady);
         final boolean playbackSkipSilence = getPrefs().getBoolean(getContext().getString(
                 R.string.playback_skip_silence_key), getPlaybackSkipSilence());
-        final PlaybackParameters savedParameters = retrievePlaybackParametersFromPrefs(this);
-        setPlaybackParameters(savedParameters.speed, savedParameters.pitch, playbackSkipSilence);
+        // Ignore the saved playback speed config if the first stream of the queue is a
+        // livestream, without overwriting it (see setPlaybackParameters).
+        // applyPlaybackParameters is used directly instead of setPlaybackParameters because
+        // the current stream is not known to the player yet at this point.
+        final PlayQueueItem firstItem = queue.getItem();
+        final StreamType firstStreamType = firstItem == null ? null : firstItem.getStreamType();
+        final PlaybackParameters effectiveParameters = retrievePlaybackParametersFromPrefs(this,
+                firstStreamType);
+        applyPlaybackParameters(effectiveParameters.speed, effectiveParameters.pitch,
+                playbackSkipSilence, firstStreamType == null
+                        || !StreamTypeUtil.isLiveStream(firstStreamType));
 
         playQueue = queue;
         playQueue.init();
@@ -978,8 +987,32 @@ public final class Player implements PlaybackListener, Listener {
     }
 
     /**
+     * Whether the stream currently being played is a livestream, in which case the saved
+     * playback speed config must be ignored (see {@code setPlaybackParameters}).
+     *
+     * @return whether the current stream is a livestream
+     */
+    public boolean isCurrentStreamLive() {
+        if (currentMetadata != null) {
+            return StreamTypeUtil.isLiveStream(currentMetadata.getStreamType());
+        }
+        if (currentItem != null) {
+            return StreamTypeUtil.isLiveStream(currentItem.getStreamType());
+        }
+        if (playQueue != null && playQueue.getItem() != null) {
+            return StreamTypeUtil.isLiveStream(playQueue.getItem().getStreamType());
+        }
+        // No stream type is known yet: fall back to ExoPlayer's dynamic window check.
+        return isLive();
+    }
+
+    /**
      * Sets the playback parameters of the player, and also saves them to shared preferences.
      * Speed and pitch are rounded up to 2 decimal places before being used or saved.
+     * <p>
+     * If the current stream is a livestream, the given speed config is ignored instead: the
+     * stream always plays at normal speed (with the default pitch) and the parameters are
+     * not saved, so the user's saved config still applies to the next non-livestream.
      *
      * @param speed       the playback speed, will be rounded to up to 2 decimal places
      * @param pitch       the playback pitch, will be rounded to up to 2 decimal places
@@ -987,10 +1020,26 @@ public final class Player implements PlaybackListener, Listener {
      */
     public void setPlaybackParameters(final float speed, final float pitch,
                                       final boolean skipSilence) {
+        if (exoPlayerIsNull()) {
+            return;
+        }
+        if (isCurrentStreamLive()) {
+            applyPlaybackParameters(PlaybackParameters.DEFAULT.speed,
+                    PlaybackParameters.DEFAULT.pitch, skipSilence, false);
+            return;
+        }
+        applyPlaybackParameters(speed, pitch, skipSilence, true);
+    }
+
+    private void applyPlaybackParameters(final float speed, final float pitch,
+                                         final boolean skipSilence,
+                                         final boolean saveToPrefs) {
         final float roundedSpeed = Math.round(speed * 100.0f) / 100.0f;
         final float roundedPitch = Math.round(pitch * 100.0f) / 100.0f;
 
-        savePlaybackParametersToPrefs(this, roundedSpeed, roundedPitch, skipSilence);
+        if (saveToPrefs) {
+            savePlaybackParametersToPrefs(this, roundedSpeed, roundedPitch, skipSilence);
+        }
         simpleExoPlayer.setPlaybackParameters(
                 new PlaybackParameters(roundedSpeed, roundedPitch));
         simpleExoPlayer.setSkipSilenceEnabled(skipSilence);
@@ -1924,6 +1973,15 @@ public final class Player implements PlaybackListener, Listener {
         if (exoPlayerIsNull()) {
             return;
         }
+
+        // Ignore the saved playback speed config for livestreams, and (re)apply it for
+        // non-livestreams, e.g. when the play queue advances from a livestream to a normal
+        // video or the other way around. The saved config is never overwritten here, so a
+        // livestream does not reset the user's preferred speed.
+        final PlaybackParameters effectiveParameters = retrievePlaybackParametersFromPrefs(this,
+                info.getStreamType());
+        applyPlaybackParameters(effectiveParameters.speed, effectiveParameters.pitch,
+                getPlaybackSkipSilence(), false);
 
         maybeAutoQueueNextStream(info);
 

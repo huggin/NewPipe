@@ -46,6 +46,7 @@ import org.schabi.newpipe.util.Localization;
 import org.schabi.newpipe.util.NavigationHelper;
 import org.schabi.newpipe.util.PermissionHelper;
 import org.schabi.newpipe.util.ServiceHelper;
+import org.schabi.newpipe.util.StreamTypeUtil;
 import org.schabi.newpipe.util.ThemeHelper;
 
 import java.util.List;
@@ -129,6 +130,9 @@ public final class PlayQueueActivity extends AppCompatActivity
                     .setVisible(!player.popupPlayerSelected());
             menu.findItem(R.id.action_switch_background)
                     .setVisible(!player.audioPlayerSelected());
+            // The playback speed config is ignored for livestreams.
+            menu.findItem(R.id.action_playback_speed)
+                    .setVisible(!player.isCurrentStreamLive());
         }
         return super.onPrepareOptionsMenu(m);
     }
@@ -467,7 +471,8 @@ public final class PlayQueueActivity extends AppCompatActivity
     ////////////////////////////////////////////////////////////////////////////
 
     private void openPlaybackParameterDialog() {
-        if (player == null) {
+        // The playback speed config is ignored for livestreams.
+        if (player == null || player.isCurrentStreamLive()) {
             return;
         }
         PlaybackParameterDialog.newInstance(player.getPlaybackSpeed(), player.getPlaybackPitch(),
@@ -574,6 +579,13 @@ public final class PlayQueueActivity extends AppCompatActivity
 
             queueControlBinding.endTime.setVisibility(View.GONE);
             queueControlBinding.liveSync.setVisibility(View.GONE);
+            if (menu != null) {
+                final MenuItem playbackSpeedItem = menu.findItem(R.id.action_playback_speed);
+                if (playbackSpeedItem != null) {
+                    playbackSpeedItem.setVisible(
+                            !StreamTypeUtil.isLiveStream(info.getStreamType()));
+                }
+            }
             switch (info.getStreamType()) {
                 case LIVE_STREAM:
                 case AUDIO_LIVE_STREAM:

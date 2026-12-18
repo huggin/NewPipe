@@ -37,6 +37,7 @@ import org.schabi.newpipe.R;
 import org.schabi.newpipe.extractor.InfoItem;
 import org.schabi.newpipe.extractor.stream.StreamInfo;
 import org.schabi.newpipe.extractor.stream.StreamInfoItem;
+import org.schabi.newpipe.extractor.stream.StreamType;
 import org.schabi.newpipe.extractor.stream.SubtitlesStream;
 import org.schabi.newpipe.extractor.utils.Utils;
 import org.schabi.newpipe.player.Player;
@@ -45,6 +46,7 @@ import org.schabi.newpipe.player.playqueue.PlayQueueItem;
 import org.schabi.newpipe.player.playqueue.SinglePlayQueue;
 import org.schabi.newpipe.util.ListHelper;
 import org.schabi.newpipe.util.Localization;
+import org.schabi.newpipe.util.StreamTypeUtil;
 
 import java.lang.annotation.Retention;
 import java.text.DecimalFormat;
@@ -479,11 +481,50 @@ public final class PlayerHelper {
     }
 
     public static PlaybackParameters retrievePlaybackParametersFromPrefs(final Player player) {
+        return retrievePlaybackParametersFromPrefs(player, null);
+    }
+
+    /**
+     * Retrieves the playback parameters saved in the preferences, ignoring the saved playback
+     * speed config if the stream of the given type is a livestream.
+     *
+     * @param player      the player to retrieve the preferences and defaults from
+     * @param streamType  the type of the stream the parameters will be used for, or {@code null}
+     *                    if it is not known yet
+     * @return the effective playback parameters to use for the stream
+     */
+    public static PlaybackParameters retrievePlaybackParametersFromPrefs(
+            final Player player, @Nullable final StreamType streamType) {
         final float speed = player.getPrefs().getFloat(player.getContext().getString(
                 R.string.playback_speed_key), player.getPlaybackSpeed());
         final float pitch = player.getPrefs().getFloat(player.getContext().getString(
                 R.string.playback_pitch_key), player.getPlaybackPitch());
-        return new PlaybackParameters(speed, pitch);
+        return getEffectivePlaybackParameters(new PlaybackParameters(speed, pitch), streamType);
+    }
+
+    /**
+     * Returns the playback parameters to actually use for a stream of the given type.
+     * <p>
+     * The saved playback speed config is ignored for livestreams, which always play at normal
+     * speed (the pitch is reset too, as it is tied to the speed), so that playback does not
+     * drift away from the live edge. The saved config itself is left untouched by this method,
+     * so it applies again to the next non-livestream. Ended livestreams
+     * ({@link StreamType#POST_LIVE_STREAM} and {@link StreamType#POST_LIVE_AUDIO_STREAM}) are
+     * regular on-demand streams and keep the saved config.
+     *
+     * @param savedParameters the saved playback parameters
+     * @param streamType      the type of the stream, or {@code null} if it is not known yet
+     * @return the default (1.0x speed, 1.0 pitch) parameters for livestreams, the saved ones
+     * otherwise
+     */
+    @NonNull
+    public static PlaybackParameters getEffectivePlaybackParameters(
+            @NonNull final PlaybackParameters savedParameters,
+            @Nullable final StreamType streamType) {
+        if (streamType != null && StreamTypeUtil.isLiveStream(streamType)) {
+            return PlaybackParameters.DEFAULT;
+        }
+        return savedParameters;
     }
 
     public static void savePlaybackParametersToPrefs(final Player player,
